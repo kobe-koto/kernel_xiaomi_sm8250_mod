@@ -165,6 +165,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Android 13 FCM 5 rejects these legacy kernel options. Apply the override
+# after every defconfig merge because vendor/KSU setup can regenerate out/.config.
+disable_android13_vintf_configs() {
+    scripts/config --file out/.config \
+        -d SYSVIPC \
+        -d IP6_NF_NAT \
+        -d IP6_NF_TARGET_MASQUERADE
+}
+
 sed -i "s/${local_version_str}/${local_version_date_str}/g" arch/arm64/configs/${TARGET_DEVICE}_defconfig
 
 # ------------- Building for AOSP -------------
@@ -177,6 +186,7 @@ echo "Building for AOSP......"
 rm -rf out/
 
 make $MAKE_ARGS ${TARGET_DEVICE}_defconfig
+disable_android13_vintf_configs
 
 # Disable DEBUG_INFO to avoid gcc-objdump DWARF5 warning spam
 scripts/config --file out/.config -d DEBUG_INFO
@@ -300,6 +310,7 @@ sed -i 's/\/\/39 01 00 00 11 00 03 51 03 FF/39 01 00 00 11 00 03 51 03 FF/g' ${d
 
 
 make $MAKE_ARGS ${TARGET_DEVICE}_defconfig
+disable_android13_vintf_configs
 
 # Disable DEBUG_INFO to avoid gcc-objdump DWARF5 warning spam
 scripts/config --file out/.config -d DEBUG_INFO
@@ -344,7 +355,17 @@ scripts/config --file out/.config \
     -e MI_RECLAIM \
     -e RTMM \
 
+# Re-apply after the MIUI fragment so the final .config is checked by VINTF.
+disable_android13_vintf_configs
+
 make $MAKE_ARGS -j$(nproc)
+
+for cfg in SYSVIPC IP6_NF_NAT IP6_NF_TARGET_MASQUERADE; do
+    if grep -q "^CONFIG_${cfg}=y" out/.config; then
+        echo "ERROR: CONFIG_${cfg}=y remains after kernel configuration"
+        exit 1
+    fi
+done
 
 
 
